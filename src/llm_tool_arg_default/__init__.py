@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -37,21 +38,28 @@ class ArgDefaults:
     _defaults: dict = field(default_factory=dict, init=False, repr=False)
 
     def set(self, tool_name: str, defaults: dict[str, Any]) -> "ArgDefaults":
-        """Register default arguments for a tool."""
-        self._defaults[tool_name] = dict(defaults)
+        """Register default arguments for a tool.
+
+        Defaults are deep-copied so later mutations of the caller's dict do
+        not leak into the registry.
+        """
+        self._defaults[tool_name] = copy.deepcopy(dict(defaults))
         return self
 
     def get(self, tool_name: str) -> dict[str, Any]:
-        """Return the registered defaults for a tool (empty dict if none)."""
-        return dict(self._defaults.get(tool_name, {}))
+        """Return a copy of the registered defaults for a tool (empty dict if none)."""
+        return copy.deepcopy(self._defaults.get(tool_name, {}))
 
     def fill(self, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         """
         Return a new dict with missing args filled from defaults.
 
-        Args that are already provided in *args* are NOT overwritten.
+        Args that are already provided in *args* are NOT overwritten. Values
+        pulled from the registry are deep-copied so mutating the returned dict
+        cannot corrupt the stored defaults.
         """
-        merged = {**self._defaults.get(tool_name, {}), **args}
+        merged = copy.deepcopy(self._defaults.get(tool_name, {}))
+        merged.update(args)
         return merged
 
     def fill_strict(self, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -88,7 +96,9 @@ class ArgDefaults:
             def wrapper(**kwargs):
                 filled = self.fill(tool_name, kwargs)
                 return fn(**filled)
+
             return wrapper
+
         return decorator
 
     def wrap_with_args(self, tool_name: str):
@@ -102,7 +112,9 @@ class ArgDefaults:
             def wrapper(*args, **kwargs):
                 filled_kwargs = self.fill(tool_name, kwargs)
                 return fn(*args, **filled_kwargs)
+
             return wrapper
+
         return decorator
 
 
@@ -119,9 +131,14 @@ def from_schema(schema: dict) -> dict[str, Any]:
         Dict of {param_name: default_value} for params that have defaults.
     """
     defaults: dict[str, Any] = {}
-    props = schema.get("parameters", schema).get("properties", {})
+    params = schema.get("parameters", schema)
+    if not isinstance(params, dict):
+        return defaults
+    props = params.get("properties", {})
+    if not isinstance(props, dict):
+        return defaults
     for name, prop in props.items():
-        if "default" in prop:
+        if isinstance(prop, dict) and "default" in prop:
             defaults[name] = prop["default"]
     return defaults
 

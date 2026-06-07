@@ -1,4 +1,5 @@
 """Tests for llm-tool-arg-default-py."""
+
 import pytest
 from llm_tool_arg_default import ArgDefaults, from_schema
 
@@ -149,3 +150,41 @@ def test_from_schema_no_defaults():
 
 def test_from_schema_empty():
     assert from_schema({}) == {}
+
+
+def test_from_schema_parameters_none():
+    # Malformed schema must not crash; returns no defaults.
+    assert from_schema({"parameters": None}) == {}
+
+
+def test_from_schema_properties_not_dict():
+    assert from_schema({"parameters": {"properties": []}}) == {}
+
+
+def test_from_schema_top_level_properties():
+    schema = {"properties": {"a": {"default": 1}, "b": {"type": "string"}}}
+    assert from_schema(schema) == {"a": 1}
+
+
+def test_set_does_not_alias_nested_caller_dict():
+    d = ArgDefaults()
+    src = {"opts": {"k": 1}}
+    d.set("t", src)
+    src["opts"]["k"] = 999
+    assert d.get("t") == {"opts": {"k": 1}}
+
+
+def test_get_returns_isolated_copy():
+    d = ArgDefaults()
+    d.set("t", {"opts": {"k": 1}})
+    g = d.get("t")
+    g["opts"]["k"] = 999
+    assert d.get("t") == {"opts": {"k": 1}}
+
+
+def test_fill_output_does_not_corrupt_registry():
+    d = ArgDefaults()
+    d.set("t", {"opts": {"k": 1}})
+    out = d.fill("t", {})
+    out["opts"]["k"] = 42
+    assert d.get("t") == {"opts": {"k": 1}}
